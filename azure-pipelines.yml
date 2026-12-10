@@ -30,14 +30,38 @@ stages:
         pool:
           vmImage: $(vmImageName)
         steps:
+          - bash: |
+              set -euo pipefail
+              mkdir -p "$(Agent.TempDirectory)/jdk-download"
+              cd "$(Agent.TempDirectory)/jdk-download"
+              URL="https://api.adoptium.net/v3/binary/latest/8/ga/linux/x64/jdk/hotspot/normal/eclipse"
+              FETCH_URL=$(curl -fsS -o /dev/null -w '%{redirect_url}' "$URL")
+              FILENAME=$(curl -fLsS -O -w '%{filename_effective}' "$FETCH_URL")
+              curl -fLsS "${FETCH_URL}.sha256.txt" | sha256sum -c --status
+              echo "Checksum verified successfully"
+              echo "##vso[task.setvariable variable=TemurinJdkArchive]$(pwd)/$FILENAME"
+            displayName: 'Download and verify Temurin Java 8'
+
+          - task: JavaToolInstaller@1
+            displayName: 'Set up Java 8'
+            inputs:
+              versionSpec: '8'
+              jdkArchitectureOption: 'x64'
+              jdkSourceOption: 'LocalDirectory'
+              jdkFile: '$(TemurinJdkArchive)'
+              jdkDestinationDirectory: '$(Agent.TempDirectory)/jdk8'
+              cleanDestinationDirectory: true
+          - script: |
+              echo "JAVA_HOME: $JAVA_HOME"
+              java -version
+            displayName: 'Verify Java version'
           - task: Maven@4
             displayName: 'Maven Package'
             inputs:
               mavenPomFile: 'pom.xml'
               mavenOptions: '-Xmx3072m'
-              javaHomeOption: 'JDKVersion'
-              jdkVersionOption: '1.8'
-              jdkArchitectureOption: 'x64'
+              javaHomeOption: 'Path'
+              jdkDirectory: '$(JAVA_HOME)'
               publishJUnitResults: true
               testResultsFiles: '**/surefire-reports/TEST-*.xml'
               mavenVersionOption: 'Default'
